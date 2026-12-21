@@ -9,18 +9,18 @@ const opts = { batch: { batchSize: 40, wait: 8 }, retryCount: 5, retryDelay: 350
 const client = createPublicClient({ chain: robinhood, transport: http(rpcUrl, opts) }) as PublicClient;
 const logs = createPublicClient({ chain: robinhood, transport: http(logsRpcUrl, opts) }) as PublicClient;
 
-// The public endpoint searches at most 10 million blocks per request.
+// The public endpoint searches at most 10 million blocks per request and refuses batches of searches.
 const SPAN = 9_000_000n;
-let head: { at: number; block: Promise<bigint> } | null = null;
-const latestBlock = () => {
-  if (!head || Date.now() - head.at > 5_000) head = { at: Date.now(), block: logs.getBlockNumber() };
-  return head.block;
-};
-async function chunked<T>(from: bigint, get: (from: bigint, to: bigint) => Promise<T[]>): Promise<T[]> {
-  const end = await logs.getBlockNumber({ cacheTime: 0 });
+const slow = createPublicClient({ chain: robinhood, transport: http(logsRpcUrl, { ...opts, batch: false, retryCount: 6, retryDelay: 700 }) }) as PublicClient;
+async function chunked<T>(from: bigint, get: (from: bigint, to: bigint, via: PublicClient) => Promise<T[]>): Promise<T[]> {
+  const end = await slow.getBlockNumber({ cacheTime: 0 });
+  // A full archive endpoint (such as Alchemy) may answer the whole range at once.
+  if (rpcUrl !== logsRpcUrl) { try { return await get(from, end, client); } catch { /* use slices below */ } }
   const ranges: [bigint, bigint][] = [];
   for (let a = from; a <= end; a += SPAN) ranges.push([a, a + SPAN - 1n > end ? end : a + SPAN - 1n]);
-  return (await Promise.all(ranges.map(([a, b]) => get(a, b)))).flat();
+  const out: T[][] = [];
+  for (let i = 0; i < ranges.length; i += 3) out.push(...(await Promise.all(ranges.slice(i, i + 3).map(([a, b]) => get(a, b, slow)))));
+  return out.flat();
 }
 
 /** A message that is safe and useful to show to a visitor. */
@@ -43,7 +43,7 @@ const ok = <T,>(r: { status: string; result?: unknown }, what: string): T => {
 async function discover(wallet: Address): Promise<Found[]> {
   const managers = [["v3", config.v3Manager], ["v4", config.v4Manager]] as const;
   const groups = await Promise.all(managers.map(async ([version, address]) => {
-    const get = (args: { from?: Address; to?: Address }) => chunked(0n, (fromBlock, toBlock) => logs.getLogs({ address, event: erc721Transfer, args, fromBlock, toBlock }));
+    const get = (args: { from?: Address; to?: Address }) => chunked(0n, (fromBlock, toBlock, via) => via.getLogs({ address, event: erc721Transfer, args, fromBlock, toBlock }));
     const [incoming, outgoing] = await Promise.all([get({ to: wallet }), get({ from: wallet })]);
     const seen = new Map<bigint, { last: typeof incoming[number]; mint?: typeof incoming[number] }>();
     const all = [...incoming, ...outgoing].sort((a, b) => Number(a.blockNumber - b.blockNumber) || a.logIndex - b.logIndex);
@@ -60,7 +60,7 @@ async function discover(wallet: Address): Promise<Found[]> {
   const picked = newest.slice(0, MAX_POSITIONS);
   const found = await Promise.all(picked.map(async (p): Promise<Found> => {
     // Received from another wallet: look up where the position was first opened.
-    const mint = p.mint ?? (await chunked(0n, (fromBlock, toBlock) => logs.getLogs({ address: p.address, event: erc721Transfer, args: { from: zeroAddress, tokenId: p.id }, fromBlock, toBlock })))[0];
+    const mint = p.mint ?? (await chunked(0n, (fromBlock, toBlock, via) => via.getLogs({ address: p.address, event: erc721Transfer, args: { from: zeroAddress, tokenId: p.id }, fromBlock, toBlock })))[0];
     if (!mint) throw new Error("mint not found");
     const { from, to } = p.last.args;
     return { version: p.version, id: p.id, moved: isAddressEqual(from!, wallet) && !isAddressEqual(to!, wallet) && to !== zeroAddress, mintBlock: mint.blockNumber, mintTx: mint.transactionHash };
@@ -81,7 +81,7 @@ async function readV3(ids: Found[], receipts: Map<Hex, Promise<TransactionReceip
   const from = ids.reduce((m, i) => (i.mintBlock < m ? i.mintBlock : m), ids[0].mintBlock);
   const topics = v3Events.map((e) => encodeEventTopics({ abi: v3Events, eventName: e.name })[0]);
   type RawLog = { data: Hex; topics: [Hex, ...Hex[]]; transactionHash: Hex };
-  const raw = await chunked(from, (a, b) => logs.request({
+  const raw = await chunked(from, (a, b, via) => via.request({
     method: "eth_getLogs",
     params: [{ address: config.v3Manager, fromBlock: toHex(a), toBlock: toHex(b), topics: [topics as Hex[], ids.map((i) => pad(toHex(i.id), { size: 32 }))] }],
   }) as Promise<RawLog[]>);
