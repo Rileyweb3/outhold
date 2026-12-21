@@ -1,5 +1,5 @@
 import { isAddress, type Address } from "viem";
-import { checkWallet } from "@/lib/check";
+import { checkWallet, safe } from "@/lib/check";
 import type { WalletReport } from "@/lib/types";
 
 export const maxDuration = 120;
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     return Response.json(await hit.report, { headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120" } });
   } catch (e) {
     cache.delete(address);
-    console.error("check failed", (e as Error).message);
+    console.error("check failed", safe(e));
     return Response.json({ error: "Robinhood Chain is slow to answer right now. Give it a minute, then try again." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
 }

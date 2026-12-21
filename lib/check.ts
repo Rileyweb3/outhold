@@ -5,7 +5,10 @@ import { config, isLocal, logsRpcUrl, MAX_POSITIONS, rpcUrl } from "./config";
 import { amountsForLiquidity, compareWithHolding, feeGrowthInside, feesFromGrowth, priceFromSqrt, type Ledger, type Pair, type Result } from "./math";
 import type { PositionReport, WalletReport } from "./types";
 
-const opts = { batch: { batchSize: 40, wait: 8 }, retryCount: 5, retryDelay: 350, timeout: 20_000 } as const;
+const opts = { batch: { batchSize: 10, wait: 10 }, retryCount: 6, retryDelay: 500, timeout: 20_000 } as const;
+
+/** Error text that is safe to log: no addresses, so no keys. */
+export const safe = (e: unknown) => { const x = e as { shortMessage?: string; message?: string; details?: string }; return `${(x.shortMessage ?? x.message ?? String(e)).split("\n")[0]} ${x.details ?? ""}`.replace(/https?:\/\/\S+/g, "[url]").slice(0, 300); };
 const client = createPublicClient({ chain: robinhood, transport: http(rpcUrl, opts) }) as PublicClient;
 const logs = createPublicClient({ chain: robinhood, transport: http(logsRpcUrl, opts) }) as PublicClient;
 
@@ -14,10 +17,6 @@ const SPAN = 9_000_000n;
 const slow = createPublicClient({ chain: robinhood, transport: http(logsRpcUrl, { ...opts, batch: false, retryCount: 6, retryDelay: 700 }) }) as PublicClient;
 async function chunked<T>(from: bigint, get: (from: bigint, to: bigint, via: PublicClient) => Promise<T[]>): Promise<T[]> {
   const end = await slow.getBlockNumber({ cacheTime: 0 });
-  // A full archive endpoint (such as Alchemy) may answer the whole range at once.
-  if (rpcUrl !== logsRpcUrl) {
-    try { return await get(from, end, client); } catch (e) { console.warn("archive search fell back:", (e as { details?: string }).details ?? "unknown"); }
-  }
   // Too many results or too wide a range: split the range in half and try again.
   const part = async (a: bigint, b: bigint, depth: number): Promise<T[]> => {
     try { return await get(a, b, slow); } catch (e) {
@@ -59,12 +58,26 @@ async function explorerMoves(wallet: Address, manager: Address): Promise<Move[]>
   const out: Move[] = [];
   let next = "";
   for (let page = 0; page < 40; page++) {
-    const r = await fetch(`${EXPLORER}/addresses/${wallet}/token-transfers?type=ERC-721&token=${manager}${next}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
+    const r = await fetch(`${EXPLORER}/addresses/${wallet}/token-transfers?type=ERC-721&token=${manager}${next}`, { headers: { accept: "application/json", "user-agent": "Outhold/1.0 (+https://github.com/Rileyweb3/outhold)" }, signal: AbortSignal.timeout(15_000) });
     if (!r.ok) throw new Error(`explorer ${r.status}`);
     const body = (await r.json()) as { items: { from: { hash: Address }; to: { hash: Address }; total: { token_id: string }; block_number: number; log_index: number; transaction_hash: Hex }[]; next_page_params: Record<string, string | number> | null };
     for (const i of body.items) out.push({ from: i.from.hash, to: i.to.hash, id: BigInt(i.total.token_id), block: BigInt(i.block_number), logIndex: i.log_index, tx: i.transaction_hash });
     if (!body.next_page_params) return out;
     next = "&" + new URLSearchParams(Object.entries(body.next_page_params).map(([k, v]) => [k, String(v)])).toString();
+  }
+  return out;
+}
+
+/** Alchemy's Transfers API: the wallet's full NFT history in a few calls. */
+async function alchemyMoves(wallet: Address, manager: Address): Promise<Move[]> {
+  const out: Move[] = [];
+  for (const side of ["toAddress", "fromAddress"] as const) {
+    let pageKey: string | undefined;
+    for (let page = 0; page < 20; page++) {
+      const r = (await client.request({ method: "alchemy_getAssetTransfers" as never, params: [{ fromBlock: "0x0", toBlock: "latest", [side]: wallet, contractAddresses: [manager], category: ["erc721"], withMetadata: false, excludeZeroValue: false, maxCount: "0x3e8", ...(pageKey ? { pageKey } : {}) }] as never })) as { transfers: { from: Address; to: Address; erc721TokenId: Hex; blockNum: Hex; hash: Hex; uniqueId: string }[]; pageKey?: string };
+      for (const t of r.transfers) out.push({ from: t.from, to: t.to, id: BigInt(t.erc721TokenId), block: BigInt(t.blockNum), logIndex: Number(t.uniqueId.split(":").pop()) || 0, tx: t.hash });
+      if (!(pageKey = r.pageKey)) break;
+    }
   }
   return out;
 }
@@ -78,9 +91,12 @@ async function rpcMoves(wallet: Address, manager: Address): Promise<Move[]> {
 async function discover(wallet: Address): Promise<Found[]> {
   const managers = [["v3", config.v3Manager], ["v4", config.v4Manager]] as const;
   const groups = await Promise.all(managers.map(async ([version, address]) => {
-    let moves: Move[];
-    try { moves = isLocal ? await rpcMoves(wallet, address) : await explorerMoves(wallet, address); }
-    catch (e) { console.warn("explorer unavailable:", (e as Error).message); moves = await rpcMoves(wallet, address); }
+    const sources = isLocal ? [rpcMoves] : [...(/alchemy\.com/.test(rpcUrl) ? [alchemyMoves] : []), explorerMoves, rpcMoves];
+    let moves: Move[] | null = null;
+    for (const source of sources) {
+      try { moves = await source(wallet, address); break; } catch (e) { console.warn(source.name, "unavailable:", safe(e)); }
+    }
+    if (!moves) throw new Error("no history source answered");
     const seen = new Map<bigint, { last: Move; mint?: Move }>();
     for (const m of moves.sort((a, b) => Number(a.block - b.block) || a.logIndex - b.logIndex)) {
       const entry = seen.get(m.id) ?? { last: m };
@@ -287,7 +303,7 @@ export async function checkWallet(wallet: Address): Promise<WalletReport> {
     const raw = raws[i];
     const head = { id: String(f.id), version: f.version, openedAt: times[i] };
     if (raw instanceof Error) {
-      if (!(raw instanceof PlainError)) console.error("position", f.version, String(f.id), raw.message);
+      if (!(raw instanceof PlainError)) console.error("position", f.version, String(f.id), safe(raw));
       return { ...head, symbol0: "", symbol1: "", feePct: 0, status: f.moved ? "moved" : "closed", result: null, problem: raw instanceof PlainError ? raw.message : NEEDS_HISTORY };
     }
     const { pool } = raw;
