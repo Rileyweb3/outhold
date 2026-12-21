@@ -2,7 +2,7 @@ import { isAddress, type Address } from "viem";
 import { checkWallet } from "@/lib/check";
 import type { WalletReport } from "@/lib/types";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 const TTL = 60_000;
 const cache = new Map<string, { at: number; report: Promise<WalletReport> }>();
 

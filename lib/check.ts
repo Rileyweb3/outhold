@@ -51,30 +51,57 @@ const ok = <T,>(r: { status: string; result?: unknown }, what: string): T => {
   return r.result as T;
 };
 
+const EXPLORER = process.env.EXPLORER_API || "https://robinhoodchain.blockscout.com/api/v2";
+type Move = { from: Address; to: Address; id: bigint; block: bigint; logIndex: number; tx: Hex };
+
+/** Every move of a position NFT into or out of the wallet, from the chain explorer's index. */
+async function explorerMoves(wallet: Address, manager: Address): Promise<Move[]> {
+  const out: Move[] = [];
+  let next = "";
+  for (let page = 0; page < 40; page++) {
+    const r = await fetch(`${EXPLORER}/addresses/${wallet}/token-transfers?type=ERC-721&token=${manager}${next}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
+    if (!r.ok) throw new Error(`explorer ${r.status}`);
+    const body = (await r.json()) as { items: { from: { hash: Address }; to: { hash: Address }; total: { token_id: string }; block_number: number; log_index: number; transaction_hash: Hex }[]; next_page_params: Record<string, string | number> | null };
+    for (const i of body.items) out.push({ from: i.from.hash, to: i.to.hash, id: BigInt(i.total.token_id), block: BigInt(i.block_number), logIndex: i.log_index, tx: i.transaction_hash });
+    if (!body.next_page_params) return out;
+    next = "&" + new URLSearchParams(Object.entries(body.next_page_params).map(([k, v]) => [k, String(v)])).toString();
+  }
+  return out;
+}
+
+async function rpcMoves(wallet: Address, manager: Address): Promise<Move[]> {
+  const get = (args: { from?: Address; to?: Address }) => chunked(0n, (fromBlock, toBlock, via) => via.getLogs({ address: manager, event: erc721Transfer, args, fromBlock, toBlock }));
+  const logs = [...(await get({ to: wallet })), ...(await get({ from: wallet }))];
+  return logs.map((l) => ({ from: l.args.from!, to: l.args.to!, id: l.args.tokenId!, block: l.blockNumber, logIndex: l.logIndex, tx: l.transactionHash }));
+}
+
 async function discover(wallet: Address): Promise<Found[]> {
   const managers = [["v3", config.v3Manager], ["v4", config.v4Manager]] as const;
   const groups = await Promise.all(managers.map(async ([version, address]) => {
-    const get = (args: { from?: Address; to?: Address }) => chunked(0n, (fromBlock, toBlock, via) => via.getLogs({ address, event: erc721Transfer, args, fromBlock, toBlock }));
-    const [incoming, outgoing] = await Promise.all([get({ to: wallet }), get({ from: wallet })]);
-    const seen = new Map<bigint, { last: typeof incoming[number]; mint?: typeof incoming[number] }>();
-    const all = [...incoming, ...outgoing].sort((a, b) => Number(a.blockNumber - b.blockNumber) || a.logIndex - b.logIndex);
-    for (const log of all) {
-      const id = log.args.tokenId!;
-      const entry = seen.get(id) ?? { last: log };
-      entry.last = log;
-      if (log.args.from === zeroAddress) entry.mint = log;
-      seen.set(id, entry);
+    let moves: Move[];
+    try { moves = isLocal ? await rpcMoves(wallet, address) : await explorerMoves(wallet, address); }
+    catch (e) { console.warn("explorer unavailable:", (e as Error).message); moves = await rpcMoves(wallet, address); }
+    const seen = new Map<bigint, { last: Move; mint?: Move }>();
+    for (const m of moves.sort((a, b) => Number(a.block - b.block) || a.logIndex - b.logIndex)) {
+      const entry = seen.get(m.id) ?? { last: m };
+      entry.last = m;
+      if (m.from === zeroAddress || BigInt(m.from) === 0n) entry.mint = m;
+      seen.set(m.id, entry);
     }
     return [...seen].map(([id, e]) => ({ version, address, id, ...e }));
   }));
-  const newest = groups.flat().sort((a, b) => Number(b.last.blockNumber - a.last.blockNumber));
+  const newest = groups.flat().sort((a, b) => Number(b.last.block - a.last.block));
   const picked = newest.slice(0, MAX_POSITIONS);
   const found = await Promise.all(picked.map(async (p): Promise<Found> => {
     // Received from another wallet: look up where the position was first opened.
-    const mint = p.mint ?? (await chunked(0n, (fromBlock, toBlock, via) => via.getLogs({ address: p.address, event: erc721Transfer, args: { from: zeroAddress, tokenId: p.id }, fromBlock, toBlock })))[0];
+    let mint: { block: bigint; tx: Hex } | undefined = p.mint;
+    if (!mint) {
+      const l = (await chunked(0n, (fromBlock, toBlock, via) => via.getLogs({ address: p.address, event: erc721Transfer, args: { from: zeroAddress, tokenId: p.id }, fromBlock, toBlock })))[0];
+      if (l) mint = { block: l.blockNumber, tx: l.transactionHash };
+    }
     if (!mint) throw new Error("mint not found");
-    const { from, to } = p.last.args;
-    return { version: p.version, id: p.id, moved: isAddressEqual(from!, wallet) && !isAddressEqual(to!, wallet) && to !== zeroAddress, mintBlock: mint.blockNumber, mintTx: mint.transactionHash };
+    const { from, to } = p.last;
+    return { version: p.version, id: p.id, moved: isAddressEqual(from, wallet) && !isAddressEqual(to, wallet) && BigInt(to) !== 0n, mintBlock: mint.block, mintTx: mint.tx };
   }));
   return Object.assign(found, { total: newest.length });
 }
