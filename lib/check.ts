@@ -15,11 +15,22 @@ const slow = createPublicClient({ chain: robinhood, transport: http(logsRpcUrl, 
 async function chunked<T>(from: bigint, get: (from: bigint, to: bigint, via: PublicClient) => Promise<T[]>): Promise<T[]> {
   const end = await slow.getBlockNumber({ cacheTime: 0 });
   // A full archive endpoint (such as Alchemy) may answer the whole range at once.
-  if (rpcUrl !== logsRpcUrl) { try { return await get(from, end, client); } catch { /* use slices below */ } }
+  if (rpcUrl !== logsRpcUrl) {
+    try { return await get(from, end, client); } catch (e) { console.warn("archive search fell back:", (e as { details?: string }).details ?? "unknown"); }
+  }
+  // Too many results or too wide a range: split the range in half and try again.
+  const part = async (a: bigint, b: bigint, depth: number): Promise<T[]> => {
+    try { return await get(a, b, slow); } catch (e) {
+      const why = String((e as { details?: string }).details ?? "");
+      if (depth > 14 || b - a < 2n || !/exceed|limit|range|too many/i.test(why)) throw e;
+      const mid = (a + b) / 2n;
+      return [...(await part(a, mid, depth + 1)), ...(await part(mid + 1n, b, depth + 1))];
+    }
+  };
   const ranges: [bigint, bigint][] = [];
   for (let a = from; a <= end; a += SPAN) ranges.push([a, a + SPAN - 1n > end ? end : a + SPAN - 1n]);
   const out: T[][] = [];
-  for (let i = 0; i < ranges.length; i += 3) out.push(...(await Promise.all(ranges.slice(i, i + 3).map(([a, b]) => get(a, b, slow)))));
+  for (let i = 0; i < ranges.length; i += 3) out.push(...(await Promise.all(ranges.slice(i, i + 3).map(([a, b]) => part(a, b, 0)))));
   return out.flat();
 }
 
