@@ -17,7 +17,7 @@ const latestBlock = () => {
   return head.block;
 };
 async function chunked<T>(from: bigint, get: (from: bigint, to: bigint) => Promise<T[]>): Promise<T[]> {
-  const end = await latestBlock();
+  const end = await logs.getBlockNumber({ cacheTime: 0 });
   const ranges: [bigint, bigint][] = [];
   for (let a = from; a <= end; a += SPAN) ranges.push([a, a + SPAN - 1n > end ? end : a + SPAN - 1n]);
   return (await Promise.all(ranges.map(([a, b]) => get(a, b)))).flat();
