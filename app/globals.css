@@ -55,6 +55,9 @@ figcaption{color:var(--quiet);font-weight:600;font-size:16px;margin-bottom:12px}
 .token{background:var(--pink);padding-block:clamp(56px,8vw,104px)}
 .token h2{font-size:clamp(60px,10vw,124px);margin-block:12px 18px}.token .split>div:first-child p+p{margin-top:16px}
 .tag{display:inline-block;background:var(--ink);color:#fff;border-radius:99px;padding:5px 15px;font-weight:700;font-size:15px}
+.ca{display:grid;gap:12px;margin-block:24px 14px;max-width:600px}.calabel{font-weight:700;font-size:15px}
+.ca code{display:block;background:#fff;border-radius:14px;padding:14px 16px;font:600 16px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.token .note{color:var(--ink)}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .coin{aspect-ratio:1;max-width:380px;width:100%;margin-inline:auto;border-radius:50%;background:var(--blue);display:grid;place-items:center;box-shadow:inset 0 0 0 14px #fff}
 .coin .mark{width:58%}
 .faq{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:32px clamp(32px,6vw,96px);padding-block:clamp(64px,8vw,112px)}
@@ -92,7 +95,10 @@ dialog canvas{width:100%;height:auto;display:block;border-radius:16px}
   .split,.sample,.report,.faq{grid-template-columns:minmax(0,1fr)}
   .hero .split{padding-bottom:0}.hero .split>.mark{width:80%;margin:8px 0 -17% auto}
   .verdict .mark{max-width:220px;margin:0}.verdict .split{gap:28px}
-  .coin{max-width:240px;margin-inline:0}
+  .ca{display:grid;gap:12px;margin-block:24px 14px;max-width:600px}.calabel{font-weight:700;font-size:15px}
+.ca code{display:block;background:#fff;border-radius:14px;padding:14px 16px;font:600 16px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.token .note{color:var(--ink)}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.coin{max-width:240px;margin-inline:0}
 }
 @media(max-width:560px){
   .two{grid-template-columns:minmax(0,1fr)}

@@ -3,6 +3,7 @@ import { Mark } from "@/components/Mark";
 import { Ledger } from "@/components/Results";
 import { Shell } from "@/components/Shell";
 import { WalletForm } from "@/components/WalletForm";
+import { CopyCA } from "@/components/CopyCA";
 import { example } from "@/lib/example";
 
 const faq = [
@@ -33,7 +34,7 @@ export default function Home() {
       </div></section>
 
       <section className="token" id="token"><div className="wrap split">
-        <div><p className="tag">Coming soon</p><h2>$OUTH</h2><p className="lead">The pass to Outhold Pro. Hold it to unlock every Guard alert, more saved wallets and full history. The Checker stays free for everyone.</p><p><b>There is no contract address yet.</b> We’ll post it here first, so ignore any address you see before then.</p></div>
+        <div><p className="tag">Live on Robinhood Chain</p><h2>$OUTH</h2><p className="lead">The Outhold token. The product is live, and so is the token. Now we build for the long term.</p><CopyCA address="0xdB47567906c922BE090039774f6AAF01107aDd6D" /><p className="note">This is the only official address. Always check it matches before you buy.</p></div>
         <div className="coin"><Mark ring="#fff" ball="#FFB3D4" /></div>
       </div></section>
 
