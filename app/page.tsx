@@ -37,12 +37,12 @@ export default async function Home() {
         <Mark ring="#3D5AFE" ball="#FFB3D4" />
       </div></section>
 
-      <section className="wrap stats" aria-label="Today on Robinhood Chain">
+      <section className="wrap" aria-label="Today on Robinhood Chain"><div className="stats">
         <div><small>ETH</small><b>{data?.ethPrice ? "$" + data.ethPrice.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "–"}</b></div>
         <div><small>Pools tracked</small><b>{pools.length}</b></div>
         <div><small>Volume 24h</small><b>{compact(volume)}</b></div>
         <div><small>LP fees 24h</small><b>{compact(fees)}</b></div>
-      </section>
+      </div></section>
 
       {best.length > 0 && (
         <section className="wrap picks">

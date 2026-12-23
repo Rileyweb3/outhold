@@ -58,7 +58,7 @@ async function feeTiers(pairs: Pair[]): Promise<Map<string, number | null>> {
       if (r[i].status !== "success") return out.set(p.pairAddress, null);
       const raw = Number(p.pairAddress.length === 66 ? (r[i].result as unknown[])[3] : r[i].result);
       // A dynamic fee changes trade by trade, so there is no single rate to show.
-      out.set(p.pairAddress, raw & 0x800000 || raw > 1_000_000 ? null : raw / 10_000);
+      out.set(p.pairAddress, raw & 0x800000 || raw === 0 || raw > 1_000_000 ? null : raw / 10_000);
     });
   } catch (e) { console.warn("fee tiers unavailable:", safe(e)); }
   return out;
@@ -104,13 +104,15 @@ async function load(): Promise<PoolsData> {
       const price = divergence(r) * 100, feesPart = feeYield! * 100;
       hold = { score: feesPart + price, fees: feesPart, price };
     }
+    // Show the trading token first: USDG/ETH reads better as ETH/USDG.
+    const flip = isUsd(p.baseToken.address) && isEth(p.quoteToken.address);
     const stock = /robinhood token/i.test(p.baseToken.name) || /robinhood token/i.test(p.quoteToken.name);
     return {
       address: p.pairAddress, version: p.pairAddress.length === 66 ? "v4" : "v3",
-      base: { address: p.baseToken.address, symbol: p.baseToken.symbol, name: p.baseToken.name.replace(/\s*•\s*Robinhood Token/i, "") },
-      quote: { address: p.quoteToken.address, symbol: p.quoteToken.symbol === "WETH" ? "ETH" : p.quoteToken.symbol },
-      image: p.info?.imageUrl ?? null, priceUsd: Number(p.priceUsd ?? 0),
-      change: { h1: p.priceChange?.h1 ?? null, h6: p.priceChange?.h6 ?? null, h24: baseChange },
+      base: flip ? { address: p.quoteToken.address, symbol: "ETH", name: "Ether" } : { address: p.baseToken.address, symbol: p.baseToken.symbol, name: p.baseToken.name.replace(/\s*•\s*Robinhood Token/i, "") },
+      quote: flip ? { address: p.baseToken.address, symbol: "USDG" } : { address: p.quoteToken.address, symbol: p.quoteToken.symbol === "WETH" ? "ETH" : p.quoteToken.symbol },
+      image: flip ? null : p.info?.imageUrl ?? null, priceUsd: flip ? Number(ethPair?.priceUsd ?? 0) : Number(p.priceUsd ?? 0),
+      change: flip ? { h1: ethPair?.priceChange?.h1 ?? null, h6: ethPair?.priceChange?.h6 ?? null, h24: ethChange } : { h1: p.priceChange?.h1 ?? null, h6: p.priceChange?.h6 ?? null, h24: baseChange },
       volume24, liquidity, txns24: (p.txns?.h24?.buys ?? 0) + (p.txns?.h24?.sells ?? 0),
       ageDays: p.pairCreatedAt ? Math.max(0, Math.floor((now - p.pairCreatedAt) / 864e5)) : 0,
       feePct, fees24: sane ? fees24 : null, apr: sane ? feeYield! * 365 * 100 : null, hold, stock, url: p.url,
