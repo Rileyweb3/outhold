@@ -63,10 +63,10 @@ export default async function Home() {
           <p>Paste your wallet and see if your positions are beating holding, with fees, price moves and gas broken down.</p>
           <span className="primary">Check my LP</span>
         </Link>
-        <Link href="/token" className="card tok">
-          <h3>$OUTH</h3>
-          <p>The Outhold token is live on Robinhood Chain. See the official contract address.</p>
-          <span className="secondary">View token</span>
+        <Link href="/pools" className="card">
+          <h3>Every pool, scored</h3>
+          <p>Browse all Uniswap pools on Robinhood Chain, including stock tokens, and sort by Hold Score.</p>
+          <span className="secondary">See all pools</span>
         </Link>
       </section>
     </Shell>
