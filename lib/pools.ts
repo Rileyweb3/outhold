@@ -33,6 +33,11 @@ type Pair = {
 };
 
 const API = "https://api.dexscreener.com/token-pairs/v1/robinhood/";
+const SEARCH = "https://api.dexscreener.com/latest/dex/search?q=";
+// Tokenised stocks and ETFs are named in a few ways on Robinhood Chain.
+const STOCK_SEARCHES = ["Robinhood Token", "Tokenized Stock Robinhood", "Tokenized ETF Robinhood"];
+const STOCK_NAME = /robinhood token|tokeni[sz]ed (stock|etf)/i;
+const cleanName = (n: string) => n.replace(/\s*•\s*Robinhood Token/i, "").replace(/\s*Tokeni[sz]ed (Stock|ETF)\s*\(Robinhood\)/i, "").trim();
 const QUOTES = [config.weth, config.usdg, "0x0000000000000000000000000000000000000000"];
 const MIN_LIQUIDITY = 10_000;
 const isEth = (a: string) => a.toLowerCase() === config.weth.toLowerCase() || /^0x0{40}$/i.test(a);
@@ -45,6 +50,13 @@ async function fetchPairs(token: string): Promise<Pair[]> {
   const r = await fetch(API + token, { headers: { accept: "application/json" }, next: { revalidate: 120 }, signal: AbortSignal.timeout(12_000) });
   if (!r.ok) throw new Error(`pairs ${r.status}`);
   return r.json();
+}
+
+async function searchPairs(q: string): Promise<Pair[]> {
+  const r = await fetch(SEARCH + encodeURIComponent(q), { headers: { accept: "application/json" }, next: { revalidate: 120 }, signal: AbortSignal.timeout(12_000) });
+  if (!r.ok) throw new Error(`search ${r.status}`);
+  const j = await r.json() as { pairs?: (Pair & { chainId: string })[] };
+  return (j.pairs ?? []).filter((p) => p.chainId === "robinhood");
 }
 
 async function feeTiers(pairs: Pair[]): Promise<Map<string, number | null>> {
@@ -74,7 +86,7 @@ export function getPools(): Promise<PoolsData> {
 }
 
 async function load(): Promise<PoolsData> {
-  const lists = await Promise.allSettled(QUOTES.map(fetchPairs));
+  const lists = await Promise.allSettled([...QUOTES.map(fetchPairs), ...STOCK_SEARCHES.map(searchPairs)]);
   const all = lists.flatMap((l) => (l.status === "fulfilled" ? l.value : []));
   if (!all.length) throw new Error("no pool data");
   const seen = new Set<string>();
@@ -106,10 +118,10 @@ async function load(): Promise<PoolsData> {
     }
     // Show the trading token first: USDG/ETH reads better as ETH/USDG.
     const flip = isUsd(p.baseToken.address) && isEth(p.quoteToken.address);
-    const stock = /robinhood token/i.test(p.baseToken.name) || /robinhood token/i.test(p.quoteToken.name);
+    const stock = STOCK_NAME.test(p.baseToken.name) || STOCK_NAME.test(p.quoteToken.name);
     return {
       address: p.pairAddress, version: p.pairAddress.length === 66 ? "v4" : "v3",
-      base: flip ? { address: p.quoteToken.address, symbol: "ETH", name: "Ether" } : { address: p.baseToken.address, symbol: p.baseToken.symbol, name: p.baseToken.name.replace(/\s*•\s*Robinhood Token/i, "") },
+      base: flip ? { address: p.quoteToken.address, symbol: "ETH", name: "Ether" } : { address: p.baseToken.address, symbol: p.baseToken.symbol, name: cleanName(p.baseToken.name) },
       quote: flip ? { address: p.baseToken.address, symbol: "USDG" } : { address: p.quoteToken.address, symbol: p.quoteToken.symbol === "WETH" ? "ETH" : p.quoteToken.symbol },
       image: flip ? null : p.info?.imageUrl ?? null, priceUsd: flip ? Number(ethPair?.priceUsd ?? 0) : Number(p.priceUsd ?? 0),
       change: flip ? { h1: ethPair?.priceChange?.h1 ?? null, h6: ethPair?.priceChange?.h6 ?? null, h24: ethChange } : { h1: p.priceChange?.h1 ?? null, h6: p.priceChange?.h6 ?? null, h24: baseChange },
