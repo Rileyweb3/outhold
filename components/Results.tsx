@@ -37,7 +37,7 @@ export function Verdict({ r, caption, share = true, example = false }: { r: Resu
           <p className="lead">{r.pct !== null && <b>{pct(r.pct)} {ahead ? "better" : "worse"} than holding. </b>}{reason(r)}</p>
           {share && <Share result={r} caption={caption} />}
         </div>
-        <Mark inside={!ahead} ring={ahead ? "#fff" : "#0E1330"} ball={ahead ? "#FFB3D4" : "#1F3DFF"} />
+        <Mark inside={!ahead} ring={ahead ? "#4D6BFF" : "#3A4060"} ball={ahead ? "#FFB3D4" : "#FF7AB6"} />
       </div>
     </section>
   );
@@ -94,8 +94,8 @@ export function Results({ address }: { address: string }) {
   useEffect(() => { const c = new AbortController(); load(c.signal); return () => c.abort(); }, [load]);
 
   const { report, error } = state;
-  if (error) return <section className="center"><Mark inside ring="#0E1330" ball="#FF6FAE" size={120} /><h1 className="small">That didn&apos;t work</h1><p>{error}</p><div className="row"><button type="button" className="primary" onClick={() => load()}>Try again</button><Link className="secondary" href="/">Use another wallet</Link></div></section>;
-  if (!report) return <section className="center" role="status"><Mark busy ring="#1F3DFF" ball="#FF6FAE" size={140} /><h1 className="small">Checking {short(address)}</h1><p>Reading every deposit, withdrawal and fee. This can take up to a minute.</p></section>;
-  if (!report.totalFound) return <section className="center"><Mark inside ring="#1F3DFF" ball="#FF6FAE" size={120} /><h1 className="small">No liquidity positions found</h1><p>We looked for Uniswap v3 and v4 positions on Robinhood Chain in {short(address)}. Positions staked in another app won&apos;t show up here yet.</p><div className="row"><Link className="primary" href="/">Check another wallet</Link><Link className="secondary" href="/example">See an example</Link></div></section>;
+  if (error) return <section className="center"><Mark inside ring="#3A4060" ball="#FF7AB6" size={120} /><h1 className="small">That didn&apos;t work</h1><p>{error}</p><div className="row"><button type="button" className="primary" onClick={() => load()}>Try again</button><Link className="secondary" href="/check">Use another wallet</Link></div></section>;
+  if (!report) return <section className="center" role="status"><Mark busy ring="#4D6BFF" ball="#FFB3D4" size={140} /><h1 className="small">Checking {short(address)}</h1><p>Reading every deposit, withdrawal and fee. This can take up to a minute.</p></section>;
+  if (!report.totalFound) return <section className="center"><Mark inside ring="#4D6BFF" ball="#FFB3D4" size={120} /><h1 className="small">No liquidity positions found</h1><p>We looked for Uniswap v3 and v4 positions on Robinhood Chain in {short(address)}. Positions staked in another app won&apos;t show up here yet.</p><div className="row"><Link className="primary" href="/check">Check another wallet</Link><Link className="secondary" href="/example">See an example</Link></div></section>;
   return <Report report={report} />;
 }

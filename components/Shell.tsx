@@ -2,12 +2,23 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Logo } from "./Mark";
 
-export function Shell({ children, light = false }: { children: ReactNode; light?: boolean }) {
+const NAV = [["/pools", "Pools"], ["/check", "My LP"], ["/token", "$OUTH"]] as const;
+export function Shell({ children }: { children: ReactNode; light?: boolean }) {
   return (
     <>
-      <header className={light ? "top light" : "top"}><div className="wrap"><Link href="/" aria-label="Outhold home"><Logo light={light} /></Link><nav aria-label="Main"><Link href="/#how">How it works</Link><Link href="/#token">$OUTH</Link>{!light && <Link className="navbtn" href="/">Check a wallet</Link>}</nav></div></header>
+      <header className="top"><div className="wrap">
+        <Link href="/" aria-label="Outhold home"><Logo light /></Link>
+        <nav aria-label="Main" className="nav">{NAV.map(([h, l]) => <Link key={h} href={h}>{l}</Link>)}</nav>
+        <div className="topr">
+          <Link className="primary sm" href="/check">Check my LP</Link>
+          <details className="menu">
+            <summary aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden><path d="M4 7h16M4 12h16M4 17h16" /></svg></summary>
+            <div className="drop">{[["/", "Home"], ...NAV].map(([h, l]) => <Link key={h} href={h}>{l}</Link>)}</div>
+          </details>
+        </div>
+      </div></header>
       <main>{children}</main>
-      <footer><div className="wrap"><Logo light /><p>Outhold is independent. It isn&apos;t run or endorsed by Robinhood or Uniswap. Results are estimates from public data, not financial advice.</p></div></footer>
+      <footer><div className="wrap"><Logo light /><p>Outhold is independent. It isn&apos;t run or endorsed by Robinhood or Uniswap. Numbers are estimates from public data, not financial advice.</p></div></footer>
     </>
   );
 }

@@ -1,44 +1,74 @@
 import Link from "next/link";
+import { HoldBar } from "@/components/HoldBar";
 import { Mark } from "@/components/Mark";
-import { Ledger } from "@/components/Results";
+import { PoolsTable } from "@/components/PoolsTable";
 import { Shell } from "@/components/Shell";
-import { WalletForm } from "@/components/WalletForm";
-import { CopyCA } from "@/components/CopyCA";
-import { example } from "@/lib/example";
+import { TokenIcon } from "@/components/Token";
+import { aprText, compact } from "@/lib/format";
+import { getPools, type Pool } from "@/lib/pools";
 
-const faq = [
-  ["What does “beating holding” mean?", "Supplying liquidity earns fees, but it also changes how many of each token you own as prices move. We compare what you have now with what you’d have if you had kept your original tokens in your wallet."],
-  ["Which positions do you check?", "Uniswap v3 and v4 positions on Robinhood Chain, open or closed, including ones opened through other apps if the position sits in your wallet. Positions staked inside another app’s contract aren’t covered yet."],
-  ["Can Outhold move my money?", "No. We read public data and nothing else. Connecting a wallet only shares your address with us. We never ask you to sign or approve a payment, and we’ll never ask for your seed phrase or private key."],
-  ["How accurate is it?", "We read each deposit, withdrawal and fee from the chain, then value them all at current pool prices. Prices in very small pools can be unreliable. When we can’t measure a position fairly, we leave it out and tell you."],
-];
-export default function Home() {
+export const revalidate = 120;
+
+function Pick({ p }: { p: Pool }) {
   return (
-    <Shell light>
-      <section className="hero"><div className="wrap split">
-        <div><h1>Are you beating holding?</h1><p className="lead">Your liquidity earns fees. Price moves can quietly take them back. Paste your wallet and see who’s winning.</p><WalletForm /></div>
-        <Mark ring="#fff" ball="#FFB3D4" label="A ring with a ball that has jumped out ahead of it" />
+    <Link href={`/pools/${p.address}`} className="pick">
+      <span className="pcell"><TokenIcon src={p.image} symbol={p.base.symbol} size={44} /><span><b>{p.base.symbol}/{p.quote.symbol}</b><small>APR {p.apr === null ? "–" : aprText(p.apr)} · {compact(p.liquidity)}</small></span></span>
+      <HoldBar score={p.hold?.score ?? null} />
+    </Link>
+  );
+}
+
+export default async function Home() {
+  let data;
+  try { data = await getPools(); } catch { data = null; }
+  const pools = data?.pools ?? [];
+  const scored = pools.filter((p) => p.hold && p.liquidity >= 50_000);
+  const best = [...scored].sort((a, b) => b.hold!.score - a.hold!.score).slice(0, 3);
+  const worst = [...scored].sort((a, b) => a.hold!.score - b.hold!.score).slice(0, 3);
+  const volume = pools.reduce((s, p) => s + p.volume24, 0), fees = pools.reduce((s, p) => s + (p.fees24 ?? 0), 0);
+  return (
+    <Shell>
+      <section className="hero2"><div className="wrap">
+        <div className="herot">
+          <p className="kicker"><span className="dot" />Live on Robinhood Chain</p>
+          <h1>Which pools actually <em>beat holding?</em></h1>
+          <p className="lead">APR only counts fees. The Hold Score also counts what price moves take back, so you can see which pools are really paying today.</p>
+        </div>
+        <Mark ring="#3D5AFE" ball="#FFB3D4" />
       </div></section>
 
-      <section className="wrap sample" id="how">
-        <div><h2>One answer, with the working shown</h2><p>We add up the fees you earned, take off what price moves and gas cost you, and compare the total with doing nothing at all.</p><p><Link className="secondary" href="/example">See an example result</Link></p></div>
-        <figure><figcaption>Example: $1,000 in an ETH / USDG pool, then ETH rises 21%</figcaption><Ledger r={example.total!} /><p className="answer">You’re ahead by <b>$16</b></p></figure>
+      <section className="wrap stats" aria-label="Today on Robinhood Chain">
+        <div><small>ETH</small><b>{data?.ethPrice ? "$" + data.ethPrice.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "–"}</b></div>
+        <div><small>Pools tracked</small><b>{pools.length}</b></div>
+        <div><small>Volume 24h</small><b>{compact(volume)}</b></div>
+        <div><small>LP fees 24h</small><b>{compact(fees)}</b></div>
       </section>
 
-      <section className="next"><div className="wrap">
-        <h2>Coming after the Checker</h2>
-        <div className="two">
-          <article><Mark inside ring="#fff" ball="#FFB3D4" size={72} /><h3>Guard</h3><p>A message when your position stops earning or falls behind holding, so you don’t have to keep looking.</p></article>
-          <article><Mark ring="#fff" ball="#FFB3D4" size={72} /><h3>League</h3><p>A free weekly contest with play money and real pool prices. The highest score against holding wins.</p></article>
-        </div>
-      </div></section>
+      {best.length > 0 && (
+        <section className="wrap picks">
+          <div><h2>Beating holding today</h2><div className="plist">{best.map((p) => <Pick key={p.address} p={p} />)}</div></div>
+          <div><h2>Losing to holding</h2><div className="plist">{worst.map((p) => <Pick key={p.address} p={p} />)}</div></div>
+        </section>
+      )}
 
-      <section className="token" id="token"><div className="wrap split">
-        <div><p className="tag">Live on Robinhood Chain</p><h2>$OUTH</h2><p className="lead">The Outhold token. The product is live, and so is the token. Now we build for the long term.</p><CopyCA address="0xdB47567906c922BE090039774f6AAF01107aDd6D" /><p className="note">This is the only official address. Always check it matches before you buy.</p></div>
-        <div className="coin"><Mark ring="#fff" ball="#FFB3D4" /></div>
-      </div></section>
+      <section className="wrap block">
+        <div className="bhead"><h2>Pools</h2><p className="note">Updated every 2 minutes. Hold Score = 24h fees plus the effect of price moves, for liquidity across the full price range.</p></div>
+        {pools.length ? <PoolsTable pools={pools} limit={15} /> : <p className="empty">Pool data is taking a moment to load. Refresh in a minute.</p>}
+      </section>
 
-      <section className="wrap faq"><h2>Good to know</h2><div>{faq.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div></section>
+      <section className="wrap duo">
+        <Link href="/check" className="card cta">
+          <Mark ring="#fff" ball="#FFB3D4" size={64} />
+          <h3>Already in a pool?</h3>
+          <p>Paste your wallet and see if your positions are beating holding, with fees, price moves and gas broken down.</p>
+          <span className="primary">Check my LP</span>
+        </Link>
+        <Link href="/token" className="card tok">
+          <h3>$OUTH</h3>
+          <p>The Outhold token is live on Robinhood Chain. See the official contract address.</p>
+          <span className="secondary">View token</span>
+        </Link>
+      </section>
     </Shell>
   );
 }

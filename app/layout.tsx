@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   openGraph: { title: "Are you beating holding?", description, siteName: "Outhold", images: ["/og.png"] },
   twitter: { card: "summary_large_image", images: ["/og.png"] },
 };
-export const viewport: Viewport = { themeColor: "#1F3DFF" };
+export const viewport: Viewport = { themeColor: "#07080F" };
 export default function Layout({ children }: { children: ReactNode }) {
   return <html lang="en"><body>{children}</body></html>;
 }

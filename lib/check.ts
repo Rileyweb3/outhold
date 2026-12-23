@@ -43,7 +43,7 @@ type Token = { symbol: string; decimals: number };
 const add = (a: Pair, b: Pair): Pair => [a[0] + b[0], a[1] + b[1]];
 const ZERO: Pair = [0n, 0n];
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const many = (contracts: any[], blockNumber?: bigint): Promise<any[]> =>
+export const many = (contracts: any[], blockNumber?: bigint): Promise<any[]> =>
   contracts.length ? client.multicall({ contracts, allowFailure: true, ...(blockNumber ? { blockNumber } : {}), ...(isLocal ? { deployless: true } : {}) } as never) as never : Promise.resolve([]);
 const ok = <T,>(r: { status: string; result?: unknown }, what: string): T => {
   if (r.status !== "success") throw new Error(`Could not read ${what}`);
