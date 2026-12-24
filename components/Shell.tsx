@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Logo } from "./Mark";
 
-const NAV = [["/pools", "Pools"], ["/check", "My LP"]] as const;
+const NAV = [["/pools", "Pools"], ["/check", "My LP"], ["/token", "$OUTH"]] as const;
 export function Shell({ children }: { children: ReactNode; light?: boolean }) {
   return (
     <>
